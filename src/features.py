@@ -132,6 +132,11 @@ def _build_feature_table(max_z: int = 100) -> np.ndarray:
     return feat
 
 
+def build_atom_feature_table() -> torch.Tensor:
+    """Build the z-score-normalised table used by the multi-source models."""
+    return torch.from_numpy(_build_feature_table(max_z=100)).float()
+
+
 _TABLE: Optional[torch.Tensor] = None
 
 
@@ -147,8 +152,7 @@ def get_atom_feature_table(path: Optional[Path] = None) -> torch.Tensor:
         return _TABLE
     if _TABLE is not None:
         return _TABLE
-    arr = _build_feature_table(max_z=100)
-    _TABLE = torch.from_numpy(arr).float()
+    _TABLE = build_atom_feature_table()
     if path is not None:
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         torch.save(_TABLE, path)

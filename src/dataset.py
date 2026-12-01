@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 import torch
+from ase.data import atomic_numbers
 from torch.utils.data import Dataset, Subset
 
 from src.features import get_atom_feature_table
@@ -21,6 +22,39 @@ DEFECT_TYPE_MAP = {
     "adsorbate": 3,
 }
 N_DEFECT_TYPES = len(DEFECT_TYPE_MAP)
+
+
+def imp2d_defect_mask(numbers: np.ndarray, dopant: str) -> np.ndarray:
+    """Mark the last matching atom, following IMP2D's DefectBuilder order."""
+    mask = np.zeros(len(numbers), dtype=np.int64)
+    z = atomic_numbers.get(dopant)
+    if z is not None:
+        matches = np.flatnonzero(numbers == z)
+        if matches.size:
+            mask[matches[-1]] = 1
+    return mask
+
+
+def graph_sample_to_item(sample, node_features):
+    """Convert a prepared crystal graph to the tensors used by collate_fn."""
+    numbers = torch.from_numpy(sample["numbers"])
+    defect_type = sample.get("metadata", {}).get("defecttype", "vacancy")
+    return {
+        "x": node_features,
+        "atomic_numbers": numbers,
+        "defect_mask": torch.from_numpy(sample["defect_mask"]).long(),
+        "defect_type": torch.tensor(DEFECT_TYPE_MAP.get(defect_type, 0), dtype=torch.long),
+        "edge_index": torch.from_numpy(sample["edge_index"]),
+        "edge_dist": torch.from_numpy(sample["edge_dist"]),
+        "edge_offset": torch.from_numpy(sample["edge_offset"]).float(),
+        "triplet_index": torch.from_numpy(sample["triplet_index"]),
+        "angles": torch.from_numpy(sample["angles"]),
+        "dist_matrix": torch.from_numpy(sample["dist_matrix"]),
+        "positions": torch.from_numpy(sample["positions"]),
+        "cell": torch.from_numpy(sample["cell"]),
+        "target": torch.tensor(sample["target"], dtype=torch.float32),
+        "num_atoms": numbers.numel(),
+    }
 
 
 class CrystalGraphDataset(Dataset):
@@ -103,25 +137,7 @@ class CrystalGraphDataset(Dataset):
         For self-substitution / anti-site defects (e.g. MoTe2:Te) the heuristic
         still localises to one atom, biased toward the inserted one.
         """
-        natoms = len(sample["numbers"])
-        mask = np.zeros(natoms, dtype=np.int64)
-        dopant = sample["metadata"].get("dopant", "")
-        if not dopant:
-            return mask
-        try:
-            from ase.data import atomic_numbers as _AZ
-
-            z = _AZ.get(dopant, None)
-        except Exception:  # pragma: no cover - defensive
-            z = None
-        if z is None:
-            return mask
-        candidates = np.flatnonzero(sample["numbers"] == z)
-        if candidates.size == 0:
-            return mask
-        # mark the last candidate (DefectBuilder convention)
-        mask[candidates[-1]] = 1
-        return mask
+        return imp2d_defect_mask(sample["numbers"], sample["metadata"].get("dopant", ""))
 
     # ------------------------------------------------------------------ pytorch
     def __len__(self) -> int:
@@ -135,26 +151,7 @@ class CrystalGraphDataset(Dataset):
         if self.asph_features is not None:
             asph = torch.from_numpy(self.asph_features[idx]).float()
             x = torch.cat([x, asph], dim=-1)
-        defect_mask = torch.from_numpy(sample["defect_mask"]).long()
-        # Defect type encoding (from metadata)
-        defect_type_str = sample.get("metadata", {}).get("defecttype", "vacancy")
-        defect_type_idx = DEFECT_TYPE_MAP.get(defect_type_str, 0)
-        item = {
-            "x": x,
-            "atomic_numbers": numbers,
-            "defect_mask": defect_mask,
-            "defect_type": torch.tensor(defect_type_idx, dtype=torch.long),
-            "edge_index": torch.from_numpy(sample["edge_index"]),
-            "edge_dist": torch.from_numpy(sample["edge_dist"]),
-            "edge_offset": torch.from_numpy(sample["edge_offset"]).float(),
-            "triplet_index": torch.from_numpy(sample["triplet_index"]),
-            "angles": torch.from_numpy(sample["angles"]),
-            "dist_matrix": torch.from_numpy(sample["dist_matrix"]),
-            "positions": torch.from_numpy(sample["positions"]),
-            "cell": torch.from_numpy(sample["cell"]),
-            "target": torch.tensor(sample["target"], dtype=torch.float32),
-            "num_atoms": numbers.numel(),
-        }
+        item = graph_sample_to_item(sample, x)
         if self.soft_labels is not None:
             item["soft_label"] = torch.tensor(self.soft_labels[idx], dtype=torch.float32)
         if "pristine" in sample:

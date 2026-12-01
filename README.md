@@ -31,6 +31,19 @@
 
 ---
 
+## 网页预测平台
+
+在仓库根目录安装依赖并启动 FastAPI。
+
+```bash
+python -m pip install -r requirements.txt
+python -m uvicorn main:app --host 127.0.0.1 --port 8000
+```
+
+打开 [本地预测平台](http://127.0.0.1:8000/)。单文件模式支持 CIF、XYZ 和 POSCAR 等结构文件，可在预测前旋转或缩放查看结构。批量模式支持 PKL 文件和服务器本地路径，结果可导出为 CSV。
+
+直接克隆仓库时，平台使用随仓库提供的 CrystalTransformer 单模型。如果已有 v5.1 权重，将 [八个成员](ensemble_predictor.py) 的 `best.pt` 放到各自的 `results/<成员>/` 目录，并将 `ct_uae_mt3_embeddings.pt` 放到 `data/`。重启后，平台会自动使用 v5.1 并提供可选的缺陷类型和掺杂元素输入。
+
 ## v5.0 — CrystalTransformerV2 架构优化（2026-05-19）
 
 通过系统性架构改进和新型训练策略，将 test MAE 从 0.407 eV 推进到 **0.381 eV**（单模型），
